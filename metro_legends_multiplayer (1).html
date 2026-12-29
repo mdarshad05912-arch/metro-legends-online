@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Metro Legends — Multiplayer Prototype</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:system-ui,Arial;color:#fff;touch-action:none}
+#game{display:block;width:100%;height:100%}#hud{position:fixed;inset:0;pointer-events:none}
+.panel{pointer-events:auto;background:#101820d9;border:1px solid #ffffff2b;border-radius:13px;padding:10px 12px;backdrop-filter:blur(8px)}
+#brand{position:absolute;top:12px;left:12px;font-weight:900;letter-spacing:1px;font-size:15px}
+#status{position:absolute;top:52px;left:12px;font-size:12px;color:#b9d8e8}
+#room{position:absolute;top:12px;right:12px;display:flex;gap:6px;align-items:center}
+button,input{font:inherit;border:0;border-radius:8px;padding:8px;color:#fff;background:#2676a7}
+input{width:85px;background:#253b49;text-transform:uppercase}
+#help{position:absolute;left:12px;bottom:12px;max-width:220px;font-size:11px;color:#d5e5ed}
+#joystick{position:absolute;left:25px;bottom:55px;width:116px;height:116px;border-radius:50%;background:#ffffff22;border:2px solid #ffffff55;pointer-events:auto}
+#stick{position:absolute;left:34px;top:34px;width:44px;height:44px;border-radius:50%;background:#ffffffb8}
+#actions{position:absolute;right:20px;bottom:45px;display:flex;flex-direction:column;gap:10px;pointer-events:auto}
+.action{width:66px;height:52px;border-radius:15px;background:#e18b32d9;font-weight:800}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#07121be8;padding:20px}
+#menuCard{width:min(420px,100%);text-align:center;padding:24px;border-radius:20px;background:linear-gradient(145deg,#203e51,#142432);border:1px solid #ffffff33}
+#menuCard h1{margin:0 0 6px;font-size:27px}#menuCard p{color:#c0d4df;font-size:13px}
+#menuCard button{width:100%;margin-top:9px;padding:12px;font-weight:800}
+#joinrow{display:flex;gap:8px;margin-top:10px}#joinrow input{flex:1;width:0}
+.small{font-size:11px;color:#9db8c7;margin-top:14px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="brand" class="panel">METRO LEGENDS <span style="color:#ffb44a">ONLINE</span></div>
+ <div id="status" class="panel">Exploring city · Connecting…</div>
+ <div id="room" class="panel"><span id="roomLabel">ROOM: SOLO</span></div>
+ <div id="help" class="panel">Explore the city. Move with the joystick or WASD. Share your room code to meet a friend.</div>
+ <div id="joystick"><div id="stick"></div></div>
+ <div id="actions"><button class="action" id="jump">JUMP</button><button class="action" id="boost">BOOST</button></div>
+</div>
+<div id="menu">
+ <div id="menuCard">
+  <h1>METRO LEGENDS</h1>
+  <p>A mobile open-city multiplayer prototype</p>
+  <button id="host">CREATE ONLINE ROOM</button>
+  <div id="joinrow"><input id="code" maxlength="8" placeholder="ROOM CODE"><button id="join">JOIN</button></div>
+  <button id="solo" style="background:#536b79">PLAY SOLO</button>
+  <div class="small">Online rooms use a peer-to-peer connection. Both players need internet access.</div>
+ </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const canvas=document.querySelector('#game'), scene=new THREE.Scene(); scene.background=new THREE.Color(0x9fc6d8);scene.fog=new THREE.Fog(0x9fc6d8,65,190);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,400);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+scene.add(new THREE.HemisphereLight(0xd9efff,0x45515a,2));
+const sun=new THREE.DirectionalLight(0xffe1b2,2.4);sun.position.set(-35,65,25);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+const mat=(c,r=.85)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(240,240),mat(0x53645b));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const roadMat=mat(0x30383d), lineMat=mat(0xe5d7a2), sidewalk=mat(0x858b88);
+function box(x,y,z,w,h,d,m){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+for(let k=-5;k<=5;k++){
+ box(k*19,.035,0,9,.07,230,roadMat);box(0,.04,k*19,230,.07,9,roadMat);
+ for(let t=-105;t<=105;t+=12){box(k*19,.08,t,0.18,.02,4,lineMat);box(t,.08,k*19,4,.02,.18,lineMat)}
+}
+const colors=[0x8b9ba5,0xc18e6c,0x778b91,0xb5aa91,0x657c8c,0x9d7771,0x788b72];
+for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++){
+ if(Math.abs(x)<1||Math.abs(z)<1)continue;
+ let h=8+Math.random()*27,w=7+Math.random()*5,d=7+Math.random()*5;
+ let b=box(x*19+(Math.random()-.5)*2,h/2,z*19+(Math.random()-.5)*2,w,h,d,mat(colors[Math.floor(Math.random()*colors.length)]));
+ for(let yy=3;yy<h-1;yy+=3)for(let xx=-w/2+1;xx<w/2-0.5;xx+=2.3){
+  let win=new THREE.Mesh(new THREE.BoxGeometry(.85,.95,.08),mat(0x9bc4d0,.35));win.position.set(xx,yy,d/2+.045);b.add(win)
+ }
+}
+const park=mat(0x315a42);for(let i=0;i<32;i++){let x=(Math.random()-.5)*48,z=(Math.random()-.5)*48;if(Math.abs(x)<7||Math.abs(z)<7)continue;let trunk=box(x,1,z,.7,2,.7,mat(0x60452f));let crown=new THREE.Mesh(new THREE.SphereGeometry(2.2,9,7),park);crown.position.set(x,3.2,z);crown.castShadow=true;scene.add(crown)}
+function makePlayer(color){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.CapsuleGeometry(.55,.9,4,8),mat(color));body.position.y=1.35;body.castShadow=true;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.38,12,10),mat(0xe4b58d));head.position.y=2.35;g.add(head);let stripe=new THREE.Mesh(new THREE.BoxGeometry(.65,.18,.58),mat(0x182b3a));stripe.position.set(0,1.55,0);g.add(stripe);scene.add(g);return g}
+const player=makePlayer(0x2278d2);player.position.set(0,0,4);let others={};let velocity=0,dir=new THREE.Vector2(),keys={};let yaw=0,boosting=false;
+const clock=new THREE.Clock();let peer=null,conn=null,host=false,remoteId=null,sendTimer=0;
+function setStatus(s){document.querySelector('#status').textContent=s}
+function code(){return Math.random().toString(36).slice(2,7).toUpperCase()}
+function startPeer(id){if(!window.Peer){setStatus('Online service unavailable — solo mode works');return}peer=new Peer(id);peer.on('open',pid=>{document.querySelector('#roomLabel').textContent='ROOM: '+pid;setStatus('Online room ready · share code '+pid);});peer.on('connection',c=>{if(conn){c.close();return}conn=c;wire(c)});peer.on('error',e=>setStatus('Online connection issue · '+e.type));}
+function wire(c){conn=c;c.on('open',()=>setStatus('Connected with another player'));c.on('data',d=>{if(d.type==='pos'){if(!others[d.id])others[d.id]=makePlayer(0xe2a33c);others[d.id].position.set(d.x,0,d.z);others[d.id].rotation.y=d.yaw}});c.on('close',()=>{setStatus('Player disconnected');conn=null;for(let id in others){scene.remove(others[id]);delete others[id]}})}
+document.querySelector('#host').onclick=()=>{host=true;let id=code();startPeer(id);document.querySelector('#menu').style.display='none'};
+document.querySelector('#join').onclick=()=>{let id=document.querySelector('#code').value.trim().toUpperCase();if(!id)return;peer=new Peer();peer.on('open',()=>{conn=peer.connect(id);wire(conn);document.querySelector('#roomLabel').textContent='ROOM: '+id;document.querySelector('#menu').style.display='none'});peer.on('error',()=>setStatus('Could not join room — check code and try again'))};
+document.querySelector('#solo').onclick=()=>{document.querySelector('#menu').style.display='none';setStatus('Solo city exploration')};
+document.querySelector('#jump').onclick=()=>{if(player.position.y<.05)velocity=7};
+document.querySelector('#boost').onpointerdown=()=>boosting=true;document.querySelector('#boost').onpointerup=()=>boosting=false;
+onkeydown=e=>{keys[e.key.toLowerCase()]=true};onkeyup=e=>{keys[e.key.toLowerCase()]=false};
+const joy=document.querySelector('#joystick'),stick=document.querySelector('#stick');let active=false;
+function joyMove(e){let r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),m=Math.min(38,len);dx=len?dx/len*m:0;dy=len?dy/len*m:0;stick.style.transform=`translate(${dx}px,${dy}px)`;dir.set(dx/38,-dy/38)}
+joy.onpointerdown=e=>{active=true;joy.setPointerCapture(e.pointerId);joyMove(e)};joy.onpointermove=e=>{if(active)joyMove(e)};joy.onpointerup=joy.onpointercancel=()=>{active=false;dir.set(0,0);stick.style.transform=''};
+let lastSend=0;
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);let f=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);let mx=dir.x+side,mz=dir.y+f;let l=Math.hypot(mx,mz);if(l>1){mx/=l;mz/=l}
+let speed=boosting?17:9;player.position.x+=mx*speed*dt;player.position.z-=mz*speed*dt;player.position.x=THREE.MathUtils.clamp(player.position.x,-110,110);player.position.z=THREE.MathUtils.clamp(player.position.z,-110,110);
+if(l>.08)player.rotation.y=Math.atan2(mx,-mz);
+velocity-=18*dt;player.position.y=Math.max(0,player.position.y+velocity*dt);if(player.position.y===0&&velocity<0)velocity=0;
+camera.position.lerp(new THREE.Vector3(player.position.x+Math.sin(player.rotation.y)*10,player.position.y+7,player.position.z+Math.cos(player.rotation.y)*10),.09);camera.lookAt(player.position.x,player.position.y+1.2,player.position.z);
+if(conn&&conn.open&&performance.now()-lastSend>70){conn.send({type:'pos',id:peer.id,x:player.position.x,z:player.position.z,yaw:player.rotation.y});lastSend=performance.now()}
+renderer.render(scene,camera)}
+animate();onresize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
+</script>
+</body></html>
